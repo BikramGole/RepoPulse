@@ -153,34 +153,58 @@ function summarizeErrors(errors: Array<{ message: string }>): string {
   return unique.length > 3 ? `${shown} (+${unique.length - 3} more)` : shown;
 }
 
-async function fetchFollowingLogins(
-  username: string,
-  authToken: string
-): Promise<string[]> {
-  assertValidGitHubLogin(username, "username");
-  const query = `
-    query FollowingLogins($login: String!) {
-      user(login: $login) {
-        following(first: 50) {
-          nodes { login }
-        }
-      }
-    }`;
-
-  const response = await graphqlFetch(query, { login: username }, authToken);
-
-  if (!response.ok) {
-    throw new Error(`GitHub API request failed with status ${response.status}`);
-  }
-
-  const payload = await response.json();
-  if (payload.errors && payload.errors.length > 0) {
-    throw new Error(`GitHub GraphQL API Error: ${summarizeErrors(payload.errors)}`);
-  }
-
-  const nodes = payload.data?.user?.following?.nodes || [];
-  return nodes.map((n: { login: string }) => n.login).filter(Boolean);
-}
+// Static list of tracked accounts (from Accounts.txt — NeoXBikram's following as of snapshot)
+const STATIC_FOLLOWING_LOGINS: string[] = [
+  "sagunbabu",
+  "Bigyesh-Pandey",
+  "roshanwastaken",
+  "Shaswatop",
+  "namelesskid36",
+  "sandesh6636",
+  "Anjali-basnet",
+  "Priyanka1234567899",
+  "Prettymiss",
+  "smileyyjkey",
+  "Pravin-Stha",
+  "shreyasigdel",
+  "karankulugrai",
+  "BikramGole",
+  "roshanghimire9707",
+  "pradipkumarram65-png",
+  "sgrcode-02",
+  "IchBinUnik",
+  "rudragod6-beep",
+  "Arjunmgr07",
+  "kmkrishnacodes",
+  "aayushbuilds-j",
+  "dangiumesh082-code",
+  "pratikshakhadga",
+  "sandipbudha120-byte",
+  "Arjunmgr",
+  "Karuna2815",
+  "mayatharu",
+  "jeevannar16-web",
+  "samirgod02-bot",
+  "Unish191",
+  "SunuwarAakriti123",
+  "alisha947",
+  "Sagar-Shahi",
+  "aakriti1567",
+  "Kanawashi1-1",
+  "Samrat-1267",
+  "bigyendra66-art",
+  "ashokthing",
+  "habibishrawanshah",
+  "teamrudraksha",
+  "tmg-rs",
+  "roshankingji",
+  "fitnesshubnet-commits",
+  "FitHub-4",
+  "ashwinsunar",
+  "kinahubofficial",
+  "Abyssal-oath",
+  "SuenoOcho",
+];
 
 function repoFields(first: number): string {
   const n = Number.isFinite(first) ? Math.min(Math.max(Math.floor(first), 1), 30) : 10;
@@ -276,10 +300,9 @@ export async function fetchGitHubFollowingStats(
         throw new Error("No GITHUB_TOKEN configured. Please set GITHUB_TOKEN in .env.local.");
       }
 
-      const logins = await fetchFollowingLogins(username, authToken);
       const ordered = [
         username,
-        ...logins.filter(
+        ...STATIC_FOLLOWING_LOGINS.filter(
           (l) => isValidGitHubLogin(l) && l.toLowerCase() !== username.toLowerCase()
         ),
       ];
