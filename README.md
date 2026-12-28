@@ -4,6 +4,8 @@
 
 CommitRank automatically discovers developers from [@NeoXBikram's GitHub following list](https://github.com/NeoXBikram?tab=following), aggregates contribution calendars, repository impact, and recent developer velocity, and ranks peers transparently using a multi-metric scoring algorithm.
 
+![CommitRank leaderboard screenshot](docs/screenshot.webp)
+
 ---
 
 ## 🚀 Key Features
