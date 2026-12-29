@@ -53,7 +53,7 @@ async function LeaderboardContainer() {
             <p className="text-3xl font-black font-mono text-white mt-3 tracking-tight">
               {users.length}
             </p>
-            <p className="text-[11px] text-neutral-400 mt-1 font-mono">From @NeoXBikram network</p>
+            <p className="text-[11px] text-neutral-400 mt-1 font-mono">Tracked developers</p>
           </div>
 
           <div className="relative p-6 rounded-3xl border border-white/[0.08] bg-[#0e131f]/90 backdrop-blur-xl shadow-xl overflow-hidden group hover:border-white/[0.15] transition-all">
@@ -137,16 +137,7 @@ export default function HomePage() {
               GitHub Developer Leaderboard
             </h1>
             <p className="text-neutral-400 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Real-time engineering leaderboard of classmates followed by{" "}
-              <a
-                href="https://github.com/NeoXBikram?tab=following"
-                target="_blank"
-                rel="noreferrer"
-                className="text-blue-400 hover:text-blue-300 underline font-mono font-medium"
-              >
-                @NeoXBikram
-              </a>
-              . Powered by authentic GitHub GraphQL contribution calendars, activity velocity, and GitCharta geographic tracking.
+              Real-time engineering leaderboard for a curated group of developers. Powered by authentic GitHub GraphQL contribution calendars, activity velocity, and GitCharta geographic tracking.
             </p>
           </div>
 
