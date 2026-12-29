@@ -334,7 +334,7 @@ export function GitHubFeed({ data }: { data: GitHubFeedData }) {
             }`}
           >
             <User className="w-3.5 h-3.5" />
-            Your Activity
+            @NeoXBikram
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/10 font-mono">
               {data.userEvents.length}
             </span>
