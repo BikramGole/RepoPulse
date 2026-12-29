@@ -1,9 +1,12 @@
 import { FeedEvent, FeedEventType, GitHubFeedData } from "@/types/feed";
 import { getOrSetCache } from "@/lib/cache";
 import { assertValidGitHubLogin } from "@/lib/validation";
+import { STATIC_FOLLOWING_LOGINS } from "@/lib/github";
 
 const GITHUB_REST_API = "https://api.github.com";
 const FETCH_TIMEOUT_MS = 12_000;
+// Max simultaneous REST calls — keep well under GitHub's rate limit
+const FEED_CONCURRENCY = 6;
 
 async function restFetch(path: string, authToken: string): Promise<unknown> {
   const ctrl = new AbortController();
@@ -168,7 +171,6 @@ function deduplicateEvents(events: FeedEvent[]): FeedEvent[] {
       prev.repo?.name === event.repo?.name &&
       prev.type === "push"
     ) {
-      // Merge push events: accumulate commit count
       const prevCommitCount: number = prev.meta?.commitCount ?? 0;
       const curCommitCount: number = event.meta?.commitCount ?? 0;
       const totalCount = prevCommitCount + curCommitCount;
@@ -176,26 +178,22 @@ function deduplicateEvents(events: FeedEvent[]): FeedEvent[] {
         ...(prev.meta?.commitMessages ?? []),
         ...(event.meta?.commitMessages ?? []),
       ].slice(0, 5);
-      const branch = prev.meta?.branch || "main";
+      const branch: string = prev.meta?.branch || "main";
 
-      const pushSummary = totalCount > 0
-        ? `pushed ${totalCount} commit${totalCount !== 1 ? "s" : ""} to ${branch} in ${prev.repo?.name ?? ""}`
-        : `pushed to ${branch} in ${prev.repo?.name ?? ""}`;
+      const pushSummary: string =
+        totalCount > 0
+          ? `pushed ${totalCount} commit${totalCount !== 1 ? "s" : ""} to ${branch} in ${prev.repo?.name ?? ""}`
+          : `pushed to ${branch} in ${prev.repo?.name ?? ""}`;
 
-      const merged: FeedEvent = {
+      prev = {
         id: prev.id,
         type: prev.type,
         actor: prev.actor,
         repo: prev.repo,
         createdAt: prev.createdAt,
         summary: pushSummary,
-        meta: {
-          branch,
-          commitCount: totalCount,
-          commitMessages: mergedMessages,
-        },
+        meta: { branch, commitCount: totalCount, commitMessages: mergedMessages },
       };
-      prev = merged;
     } else {
       if (prev) result.push(prev);
       prev = event;
@@ -206,11 +204,28 @@ function deduplicateEvents(events: FeedEvent[]): FeedEvent[] {
   return result;
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++;
+      out[idx] = await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
 /**
  * Fetch the GitHub activity feed for a user.
- * Uses the REST Events API:
- * - /users/{username}/received_events — activity from people they follow
- * - /users/{username}/events — the user's own activity
+ *
+ * Network Feed  — events for every account in the static tracked list
+ * Direct Feed   — events for NeoXBikram's own account only
  */
 export async function fetchGitHubFeed(
   username: string = "NeoXBikram",
@@ -220,7 +235,7 @@ export async function fetchGitHubFeed(
   assertValidGitHubLogin(username, "username");
   const authToken = token || process.env.GITHUB_TOKEN;
 
-  const cacheKey = `github-feed-${username.toLowerCase()}`;
+  const cacheKey = `github-feed-v2-${username.toLowerCase()}`;
 
   const { data } = await getOrSetCache(
     cacheKey,
@@ -229,66 +244,70 @@ export async function fetchGitHubFeed(
         throw new Error("No GITHUB_TOKEN configured. Please set GITHUB_TOKEN in .env.local.");
       }
 
-      // Fetch multi-page received_events and active network collaborator feeds concurrently
-      const activeCollaborators = ["BikramGole", "Sagar-Shahi", "kinahubofficial", "jeevannar16-web", "Shaswatop"];
-
-      const [
-        receivedPage1,
-        receivedPage2,
-        userRaw,
-        ...collabResults
-      ] = await Promise.allSettled([
-        restFetch(`/users/${username}/received_events?per_page=100&page=1`, authToken),
-        restFetch(`/users/${username}/received_events?per_page=100&page=2`, authToken),
-        restFetch(`/users/${username}/events?per_page=100`, authToken),
-        ...activeCollaborators.map((c) =>
-          restFetch(`/users/${c}/events?per_page=50`, authToken)
+      // All tracked accounts — deduplicated, excluding NeoXBikram who gets a separate slot
+      const trackedLogins = [
+        ...new Set(
+          STATIC_FOLLOWING_LOGINS.map((l) => l.toLowerCase())
         ),
-      ]);
+      ].filter((l) => l !== username.toLowerCase());
 
-      const allNetworkRaw: unknown[] = [];
-      if (receivedPage1.status === "fulfilled" && Array.isArray(receivedPage1.value)) {
-        allNetworkRaw.push(...receivedPage1.value);
-      }
-      if (receivedPage2.status === "fulfilled" && Array.isArray(receivedPage2.value)) {
-        allNetworkRaw.push(...receivedPage2.value);
-      }
-      for (const res of collabResults) {
-        if (res.status === "fulfilled" && Array.isArray(res.value)) {
-          allNetworkRaw.push(...res.value);
+      // Fetch events for every tracked account with bounded concurrency.
+      // Each failure is swallowed so one inactive/deleted account can't break the feed.
+      const networkRawArrays = await mapWithConcurrency(
+        trackedLogins,
+        FEED_CONCURRENCY,
+        async (login) => {
+          try {
+            const result = await restFetch(
+              `/users/${login}/events?per_page=100`,
+              authToken
+            );
+            return Array.isArray(result) ? result : [];
+          } catch (err) {
+            console.warn(
+              `[CommitRank feed] skipping ${login}:`,
+              err instanceof Error ? err.message : err
+            );
+            return [];
+          }
         }
-      }
+      );
 
-      // Deduplicate network events by unique GitHub event ID
+      // Flatten, deduplicate by GitHub event ID, sort newest-first
       const seenNetworkIds = new Set<string>();
       const parsedNetworkEvents: FeedEvent[] = [];
-      for (const raw of allNetworkRaw) {
-        if (!raw || typeof raw !== "object") continue;
-        const id = (raw as { id?: string }).id;
-        if (id && !seenNetworkIds.has(id)) {
-          seenNetworkIds.add(id);
-          parsedNetworkEvents.push(parseEvent(raw));
+      for (const rawArray of networkRawArrays) {
+        for (const raw of rawArray) {
+          if (!raw || typeof raw !== "object") continue;
+          const id = (raw as { id?: string }).id;
+          if (id && !seenNetworkIds.has(id)) {
+            seenNetworkIds.add(id);
+            parsedNetworkEvents.push(parseEvent(raw));
+          }
         }
       }
-      // Sort newest first
       parsedNetworkEvents.sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
 
-      // User events: username activity + BikramGole personal activity
-      const allUserRaw: unknown[] = [];
-      if (userRaw.status === "fulfilled" && Array.isArray(userRaw.value)) {
-        allUserRaw.push(...userRaw.value);
-      }
-      // Also include BikramGole events in user activity tab
-      const bikramCollab = collabResults[0];
-      if (bikramCollab && bikramCollab.status === "fulfilled" && Array.isArray(bikramCollab.value)) {
-        allUserRaw.push(...bikramCollab.value);
+      // NeoXBikram's own public activity
+      let userRaw: unknown[] = [];
+      try {
+        const result = await restFetch(
+          `/users/${username}/events?per_page=100`,
+          authToken
+        );
+        if (Array.isArray(result)) userRaw = result;
+      } catch (err) {
+        console.warn(
+          `[CommitRank feed] failed to fetch events for ${username}:`,
+          err instanceof Error ? err.message : err
+        );
       }
 
       const seenUserIds = new Set<string>();
       const parsedUserEvents: FeedEvent[] = [];
-      for (const raw of allUserRaw) {
+      for (const raw of userRaw) {
         if (!raw || typeof raw !== "object") continue;
         const id = (raw as { id?: string }).id;
         if (id && !seenUserIds.has(id)) {
