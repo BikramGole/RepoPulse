@@ -153,8 +153,8 @@ function summarizeErrors(errors: Array<{ message: string }>): string {
   return unique.length > 3 ? `${shown} (+${unique.length - 3} more)` : shown;
 }
 
-// Static list of tracked accounts (from Accounts.txt — NeoXBikram's following as of snapshot)
-const STATIC_FOLLOWING_LOGINS: string[] = [
+// Static list of tracked accounts (from Accounts.txt — curated snapshot, not a live following list)
+export const STATIC_FOLLOWING_LOGINS: string[] = [
   "sagunbabu",
   "Bigyesh-Pandey",
   "roshanwastaken",
