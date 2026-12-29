@@ -222,10 +222,11 @@ async function mapWithConcurrency<T, R>(
 }
 
 /**
- * Fetch the GitHub activity feed for a user.
+ * Fetch the GitHub activity feed.
  *
- * Network Feed  — events for every account in the static tracked list
- * Direct Feed   — events for NeoXBikram's own account only
+ * Network Feed — events for all 50 tracked accounts (NeoXBikram + static list),
+ *                preserving original login casing so the REST API resolves them.
+ * Direct Feed  — NeoXBikram's own public activity only (the "@NeoXBikram" tab).
  */
 export async function fetchGitHubFeed(
   username: string = "NeoXBikram",
@@ -235,7 +236,7 @@ export async function fetchGitHubFeed(
   assertValidGitHubLogin(username, "username");
   const authToken = token || process.env.GITHUB_TOKEN;
 
-  const cacheKey = `github-feed-v2-${username.toLowerCase()}`;
+  const cacheKey = `github-feed-v3-${username.toLowerCase()}`;
 
   const { data } = await getOrSetCache(
     cacheKey,
@@ -244,17 +245,24 @@ export async function fetchGitHubFeed(
         throw new Error("No GITHUB_TOKEN configured. Please set GITHUB_TOKEN in .env.local.");
       }
 
-      // All tracked accounts — deduplicated, excluding NeoXBikram who gets a separate slot
-      const trackedLogins = [
-        ...new Set(
-          STATIC_FOLLOWING_LOGINS.map((l) => l.toLowerCase())
-        ),
-      ].filter((l) => l !== username.toLowerCase());
+      // All 50 accounts: NeoXBikram first, then the static list.
+      // Keep original casing — the REST Events API is case-sensitive.
+      // Deduplicate by lowercased login to avoid double-fetching if NeoXBikram
+      // appears in STATIC_FOLLOWING_LOGINS.
+      const seenLower = new Set<string>();
+      const allLogins: string[] = [];
+      for (const login of [username, ...STATIC_FOLLOWING_LOGINS]) {
+        const lower = login.toLowerCase();
+        if (!seenLower.has(lower)) {
+          seenLower.add(lower);
+          allLogins.push(login); // original casing preserved
+        }
+      }
 
-      // Fetch events for every tracked account with bounded concurrency.
-      // Each failure is swallowed so one inactive/deleted account can't break the feed.
-      const networkRawArrays = await mapWithConcurrency(
-        trackedLogins,
+      // Fetch events for every account with bounded concurrency.
+      // Individual failures are swallowed so one inactive account can't stall the feed.
+      const rawArrays = await mapWithConcurrency(
+        allLogins,
         FEED_CONCURRENCY,
         async (login) => {
           try {
@@ -262,66 +270,43 @@ export async function fetchGitHubFeed(
               `/users/${login}/events?per_page=100`,
               authToken
             );
-            return Array.isArray(result) ? result : [];
+            return Array.isArray(result) ? (result as unknown[]) : [];
           } catch (err) {
             console.warn(
               `[CommitRank feed] skipping ${login}:`,
               err instanceof Error ? err.message : err
             );
-            return [];
+            return [] as unknown[];
           }
         }
       );
 
-      // Flatten, deduplicate by GitHub event ID, sort newest-first
-      const seenNetworkIds = new Set<string>();
-      const parsedNetworkEvents: FeedEvent[] = [];
-      for (const rawArray of networkRawArrays) {
+      // Flatten all events, deduplicate by GitHub event ID, sort newest-first
+      const seenIds = new Set<string>();
+      const allParsed: FeedEvent[] = [];
+      for (const rawArray of rawArrays) {
         for (const raw of rawArray) {
           if (!raw || typeof raw !== "object") continue;
           const id = (raw as { id?: string }).id;
-          if (id && !seenNetworkIds.has(id)) {
-            seenNetworkIds.add(id);
-            parsedNetworkEvents.push(parseEvent(raw));
+          if (id && !seenIds.has(id)) {
+            seenIds.add(id);
+            allParsed.push(parseEvent(raw));
           }
         }
       }
-      parsedNetworkEvents.sort(
+      allParsed.sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
 
-      // NeoXBikram's own public activity
-      let userRaw: unknown[] = [];
-      try {
-        const result = await restFetch(
-          `/users/${username}/events?per_page=100`,
-          authToken
-        );
-        if (Array.isArray(result)) userRaw = result;
-      } catch (err) {
-        console.warn(
-          `[CommitRank feed] failed to fetch events for ${username}:`,
-          err instanceof Error ? err.message : err
-        );
-      }
-
-      const seenUserIds = new Set<string>();
-      const parsedUserEvents: FeedEvent[] = [];
-      for (const raw of userRaw) {
-        if (!raw || typeof raw !== "object") continue;
-        const id = (raw as { id?: string }).id;
-        if (id && !seenUserIds.has(id)) {
-          seenUserIds.add(id);
-          parsedUserEvents.push(parseEvent(raw));
-        }
-      }
-      parsedUserEvents.sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      // userEvents = NeoXBikram's own events (already in allParsed, just filter by actor)
+      const usernameLower = username.toLowerCase();
+      const userEvents = allParsed.filter(
+        (e) => e.actor.login.toLowerCase() === usernameLower
       );
 
       return {
-        networkEvents: deduplicateEvents(parsedNetworkEvents),
-        userEvents: deduplicateEvents(parsedUserEvents),
+        networkEvents: deduplicateEvents(allParsed),
+        userEvents: deduplicateEvents(userEvents),
         fetchedAt: new Date().toISOString(),
         username,
       };
