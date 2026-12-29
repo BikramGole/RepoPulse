@@ -202,7 +202,6 @@ const STATIC_FOLLOWING_LOGINS: string[] = [
   "FitHub-4",
   "ashwinsunar",
   "kinahubofficial",
-  "Abyssal-oath",
   "SuenoOcho",
 ];
 
@@ -314,8 +313,16 @@ export async function fetchGitHubFollowingStats(
       }
 
       // server-parallel-fetching: run chunks with bounded concurrency instead of serially
+      // Use allSettled so a single bad login (deleted/renamed account) doesn't abort
+      // the entire fetch — the affected batch is skipped, everything else succeeds.
       const settled = await mapWithConcurrency(chunks, FETCH_CONCURRENCY, (chunk) =>
-        fetchUsersStatsBatch(chunk, authToken)
+        fetchUsersStatsBatch(chunk, authToken).catch((err: unknown) => {
+          console.warn(
+            `[CommitRank] batch fetch failed for [${chunk.join(", ")}]:`,
+            err instanceof Error ? err.message : err
+          );
+          return [] as RawGraphQLUser[];
+        })
       );
 
       const results: GitHubUserStats[] = [];
