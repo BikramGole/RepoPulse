@@ -16,7 +16,7 @@ import {
 export const metadata: Metadata = {
   title: "Activity Feed | CommitRank",
   description:
-    "Real-time GitHub activity feed from @NeoXBikram network — commits, stars, forks, and live updates.",
+    "Real-time GitHub activity feed from a curated group of developers — commits, stars, forks, and live updates.",
 };
 
 async function FeedContainer() {
@@ -113,16 +113,7 @@ export default function FeedPage() {
                   </span>
                 </div>
                 <p className="text-neutral-400 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-                  Real-time engineering timeline derived from{" "}
-                  <a
-                    href="https://github.com/NeoXBikram"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-blue-400 hover:text-blue-300 underline font-mono font-medium"
-                  >
-                    @NeoXBikram
-                  </a>
-                  &apos;s network. Track commits, stars, forks, and code velocity across the ecosystem.
+                  Real-time engineering timeline from a curated group of developers. Track commits, stars, forks, and code velocity across the ecosystem.
                 </p>
               </div>
             </div>
