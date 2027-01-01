@@ -6,6 +6,10 @@ CommitRank automatically discovers developers from [@NeoXBikram's GitHub followi
 
 ![CommitRank leaderboard screenshot](docs/screenshot.webp)
 
+## 📽️ Project Demo
+
+https://github.com/user-attachments/assets/be6bee03-84ac-46fc-a65a-25526171f68e
+
 ---
 
 ## 🚀 Key Features
