@@ -15,8 +15,6 @@ import {
 
 // Vercel: allow up to 60 s for the 50-account fan-out fetch
 export const maxDuration = 60;
-// Always fetch fresh — feed data must not be statically cached at build time
-export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Activity Feed | CommitRank",
